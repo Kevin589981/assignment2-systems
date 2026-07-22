@@ -24,11 +24,11 @@ from profiling.common import (
     synchronize,
 )
 from profiling.io_utils import (
-    append_csv_rows,
-    append_json_record,
     artifact_name,
     sanitized_command,
     slugify,
+    upsert_csv_rows,
+    upsert_json_record,
     utc_timestamp,
 )
 from profiling.nvtx_ranges import instrument_attention, stage_range
@@ -252,7 +252,7 @@ def main() -> int:
         **stats,
     }
     rows = [{**common_row, "measurement_step": step, "time_ms": timing} for step, timing in enumerate(timings)]
-    append_csv_rows(args.output, rows)
+    upsert_csv_rows(args.output, rows)
 
     metadata = {
         "run_id": run_name,
@@ -279,7 +279,7 @@ def main() -> int:
         },
         "statistics": stats,
     }
-    append_json_record(metadata_output, metadata)
+    upsert_json_record(metadata_output, metadata)
 
     print(f"{run_name}: mean={stats['mean_ms']:.3f} ms sample_std={stats['sample_std_ms']:.3f} ms cv={stats['cv']:.6f}")
     print(f"timings={args.output} metadata={metadata_output}")

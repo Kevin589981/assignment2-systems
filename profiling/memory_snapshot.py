@@ -21,11 +21,11 @@ from profiling.common import (
     synchronize,
 )
 from profiling.io_utils import (
-    append_csv_rows,
-    append_json_record,
     artifact_name,
     sanitized_command,
     slugify,
+    upsert_csv_rows,
+    upsert_json_record,
     utc_timestamp,
 )
 from profiling.nvtx_ranges import stage_range
@@ -214,8 +214,8 @@ def append_results(
         "largest_allocation_state": allocation["state"],
         "snapshot_file": artifact_name(args.snapshot),
     }
-    append_csv_rows(args.peaks_output, [row])
-    append_json_record(
+    upsert_csv_rows(args.peaks_output, [row])
+    upsert_json_record(
         args.metadata_output,
         {
             "run_id": run_name,

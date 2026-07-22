@@ -68,6 +68,29 @@ def append_csv_rows(path: Path, rows: Iterable[dict[str, Any]]) -> None:
         writer.writerows(materialized)
 
 
+def upsert_csv_rows(path: Path, rows: Iterable[dict[str, Any]], *, key: str = "run_id") -> None:
+    materialized = list(rows)
+    if not materialized:
+        return
+    if any(key not in row for row in materialized):
+        raise ValueError(f"every row must contain the upsert key {key!r}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = list(materialized[0])
+    existing: list[dict[str, Any]] = []
+    if path.exists() and path.stat().st_size > 0:
+        with path.open(newline="") as file:
+            reader = csv.DictReader(file)
+            if reader.fieldnames != fieldnames:
+                raise ValueError(f"CSV schema mismatch for {path}: expected {reader.fieldnames}, got {fieldnames}")
+            existing = list(reader)
+    replacement_keys = {str(row[key]) for row in materialized}
+    retained = [row for row in existing if str(row[key]) not in replacement_keys]
+    with path.open("w", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows([*retained, *materialized])
+
+
 def append_json_record(path: Path, record: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     records: list[dict[str, Any]] = []
@@ -77,6 +100,21 @@ def append_json_record(path: Path, record: dict[str, Any]) -> None:
             raise ValueError(f"expected a JSON list in {path}")
         records = loaded
     records.append(record)
+    path.write_text(json.dumps(records, indent=2, sort_keys=True) + "\n")
+
+
+def upsert_json_record(path: Path, record: dict[str, Any], *, key: str = "run_id") -> None:
+    if key not in record:
+        raise ValueError(f"record must contain the upsert key {key!r}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    records: list[dict[str, Any]] = []
+    if path.exists():
+        loaded = json.loads(path.read_text())
+        if not isinstance(loaded, list):
+            raise ValueError(f"expected a JSON list in {path}")
+        records = [item for item in loaded if item.get(key) != record[key]]
+    records.append(record)
+    records.sort(key=lambda item: str(item.get(key, "")))
     path.write_text(json.dumps(records, indent=2, sort_keys=True) + "\n")
 
 

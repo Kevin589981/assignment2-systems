@@ -11,7 +11,7 @@ from typing import Any
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from profiling.io_utils import append_csv_rows, artifact_name
+from profiling.io_utils import artifact_name, upsert_csv_rows
 
 
 PHASE_NAMES = {
@@ -144,8 +144,8 @@ def summarize_trace(args: argparse.Namespace) -> int:
                 "command": metadata["command"],
             }
         )
-    append_csv_rows(args.output, rows)
-    print(f"appended {len(rows)} rows for {args.run_id} to {args.output}")
+    upsert_csv_rows(args.output, rows)
+    print(f"wrote {len(rows)} rows for {args.run_id} to {args.output}")
     return 0
 
 
