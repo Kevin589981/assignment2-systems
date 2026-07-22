@@ -39,6 +39,7 @@ def parse_args() -> argparse.Namespace:
     trace.add_argument("--metadata", type=Path, required=True)
     trace.add_argument("--run-id", required=True)
     trace.add_argument("--output", type=Path, required=True)
+    trace.add_argument("--operator-summary", type=Path)
     trace.add_argument("--top-ops", type=int, default=25)
     trace.add_argument("--top-kernels", type=int, default=25)
 
@@ -127,16 +128,35 @@ def select_rows(
     return selected
 
 
+def select_operator_rows(path: Path, *, top_ops: int) -> list[dict[str, Any]]:
+    records = json.loads(path.read_text())
+    if not isinstance(records, list):
+        raise ValueError(f"expected a JSON list in {path}")
+    phases = [record for record in records if record.get("name") in PHASE_NAMES]
+    operations = [record for record in records if record.get("name") not in PHASE_NAMES]
+    operations.sort(key=lambda record: float(record.get("device_total_us", 0.0)), reverse=True)
+    if not any(float(record.get("device_total_us", 0.0)) > 0 for record in operations):
+        operations.sort(key=lambda record: float(record.get("cpu_total_us", 0.0)), reverse=True)
+    return [*sorted(phases, key=lambda record: record["name"]), *operations[:top_ops]]
+
+
 def summarize_trace(args: argparse.Namespace) -> int:
     metadata = load_metadata_record(args.metadata, args.run_id)
     config = metadata["configuration"]
     aggregated = aggregate_events(trace_events(args.trace))
-    selected = select_rows(aggregated, top_ops=args.top_ops, top_kernels=args.top_kernels)
-    if not selected:
+    selected_trace = select_rows(
+        aggregated,
+        top_ops=0 if args.operator_summary is not None else args.top_ops,
+        top_kernels=args.top_kernels,
+    )
+    selected_operators = select_operator_rows(args.operator_summary, top_ops=args.top_ops) if args.operator_summary is not None else []
+    if not selected_trace and not selected_operators:
         raise ValueError(f"no CPU ops, CUDA kernels, or phase ranges found in {args.trace}")
 
     rows: list[dict[str, Any]] = []
-    for record_type, name, values in selected:
+    for record_type, name, values in selected_trace:
+        if args.operator_summary is not None and record_type == "phase_range":
+            continue
         duration = values["duration_us"]
         rows.append(
             {
@@ -152,6 +172,26 @@ def summarize_trace(args: argparse.Namespace) -> int:
                 "calls": int(values["calls"]),
                 "cpu_total_us": duration if record_type != "cuda_kernel" else 0.0,
                 "cuda_total_us": duration if record_type == "cuda_kernel" else 0.0,
+                "trace_file": artifact_name(args.trace),
+                "command": metadata["command"],
+            }
+        )
+    for record in selected_operators:
+        name = str(record["name"])
+        rows.append(
+            {
+                "run_id": args.run_id,
+                "model_size": config["model_size"],
+                "context_length": config["context_length"],
+                "batch_size": config["batch_size"],
+                "mode": config["mode"],
+                "dtype": config["dtype"],
+                "tool": metadata["profiler"],
+                "record_type": "phase_range" if name in PHASE_NAMES else "cpu_op",
+                "name": name,
+                "calls": int(record.get("calls", 0)),
+                "cpu_total_us": float(record.get("cpu_total_us", 0.0)),
+                "cuda_total_us": float(record.get("device_total_us", 0.0)),
                 "trace_file": artifact_name(args.trace),
                 "command": metadata["command"],
             }

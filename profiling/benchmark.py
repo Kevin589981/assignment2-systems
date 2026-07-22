@@ -30,6 +30,7 @@ from profiling.io_utils import (
     upsert_csv_rows,
     upsert_json_record,
     utc_timestamp,
+    write_json,
 )
 from profiling.nvtx_ranges import instrument_attention, stage_range
 
@@ -53,6 +54,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--profiler", choices=("none", "torch"), default="none")
     parser.add_argument("--trace-output", type=Path)
+    parser.add_argument("--operator-summary-output", type=Path)
     parser.add_argument("--nvtx", action="store_true")
 
     # These overrides make CPU smoke tests inexpensive without changing formal model sizes.
@@ -75,6 +77,8 @@ def validate_args(args: argparse.Namespace) -> None:
         raise SystemExit("torch profiler runs require --trace-output")
     if args.trace_output is not None and args.profiler != "torch":
         raise SystemExit("--trace-output requires --profiler torch")
+    if args.operator_summary_output is not None and args.profiler != "torch":
+        raise SystemExit("--operator-summary-output requires --profiler torch")
 
 
 def resolved_model_config(args: argparse.Namespace) -> dict[str, int]:
@@ -175,6 +179,30 @@ def profiler_context(args: argparse.Namespace, device: torch.device):
     )
 
 
+def profiler_metric(event: Any, *names: str) -> float:
+    for name in names:
+        value = getattr(event, name, None)
+        if value is not None:
+            return float(value)
+    return 0.0
+
+
+def operator_summary(profiler: Any) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for event in profiler.key_averages():
+        rows.append(
+            {
+                "name": str(event.key),
+                "calls": int(event.count),
+                "cpu_total_us": profiler_metric(event, "cpu_time_total"),
+                "cpu_self_us": profiler_metric(event, "self_cpu_time_total"),
+                "device_total_us": profiler_metric(event, "device_time_total", "cuda_time_total"),
+                "device_self_us": profiler_metric(event, "self_device_time_total", "self_cuda_time_total"),
+            }
+        )
+    return rows
+
+
 def main() -> int:
     args = parse_args()
     validate_args(args)
@@ -225,8 +253,12 @@ def main() -> int:
 
     if args.profiler == "torch":
         assert args.trace_output is not None
+        operator_output = args.operator_summary_output or args.trace_output.with_suffix(".ops.json")
         args.trace_output.parent.mkdir(parents=True, exist_ok=True)
         profiler.export_chrome_trace(str(args.trace_output))
+        write_json(operator_output, operator_summary(profiler))
+    else:
+        operator_output = None
 
     stats = sample_statistics(timings)
     environment = environment_metadata(device)
@@ -276,6 +308,7 @@ def main() -> int:
         "artifacts": {
             "timings_csv": artifact_name(args.output),
             "trace": artifact_name(args.trace_output),
+            "operator_summary": artifact_name(operator_output),
         },
         "statistics": stats,
     }
@@ -285,6 +318,7 @@ def main() -> int:
     print(f"timings={args.output} metadata={metadata_output}")
     if args.trace_output is not None:
         print(f"trace={args.trace_output}")
+        print(f"operator_summary={operator_output}")
     return 0
 
 
