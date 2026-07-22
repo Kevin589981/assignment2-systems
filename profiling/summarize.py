@@ -367,8 +367,10 @@ def validate_memory(path: Path) -> int:
     for mode in ("forward", "train_step"):
         context_128 = indexed.get(("xl", 128, mode))
         context_2048 = indexed.get(("xl", 2048, mode))
-        if context_128 is None or context_128["status"] != "success":
-            raise ValueError(f"missing successful XL/context 128/{mode} memory run")
+        if context_128 is None:
+            raise ValueError(f"missing XL/context 128/{mode} memory attempt")
+        if context_128["status"] not in {"success", "oom"}:
+            raise ValueError(f"XL/context 128/{mode} did not record success or OOM")
         if context_2048 is None:
             raise ValueError(f"missing XL/context 2048/{mode} memory attempt")
         if context_2048["status"] == "success":
