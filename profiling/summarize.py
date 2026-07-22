@@ -132,8 +132,31 @@ def select_operator_rows(path: Path, *, top_ops: int) -> list[dict[str, Any]]:
     records = json.loads(path.read_text())
     if not isinstance(records, list):
         raise ValueError(f"expected a JSON list in {path}")
-    phases = [record for record in records if record.get("name") in PHASE_NAMES]
-    operations = [record for record in records if record.get("name") not in PHASE_NAMES]
+    coalesced: dict[str, dict[str, Any]] = {}
+    for record in records:
+        name = str(record.get("name", "<unnamed>"))
+        current = coalesced.setdefault(
+            name,
+            {
+                "name": name,
+                "calls": 0,
+                "cpu_total_us": 0.0,
+                "cpu_self_us": 0.0,
+                "device_total_us": 0.0,
+                "device_self_us": 0.0,
+            },
+        )
+        for field in (
+            "calls",
+            "cpu_total_us",
+            "cpu_self_us",
+            "device_total_us",
+            "device_self_us",
+        ):
+            current[field] = max(float(current[field]), float(record.get(field, 0.0)))
+    normalized = list(coalesced.values())
+    phases = [record for record in normalized if record["name"] in PHASE_NAMES]
+    operations = [record for record in normalized if record["name"] not in PHASE_NAMES]
     operations.sort(key=lambda record: float(record.get("device_total_us", 0.0)), reverse=True)
     if not any(float(record.get("device_total_us", 0.0)) > 0 for record in operations):
         operations.sort(key=lambda record: float(record.get("cpu_total_us", 0.0)), reverse=True)
