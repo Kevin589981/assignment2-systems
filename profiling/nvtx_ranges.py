@@ -39,22 +39,13 @@ def _profiled_scaled_dot_product_attention(
     use_nvtx: bool,
 ) -> torch.Tensor:
     d_k = K.shape[-1]
-    with stage_range(
-        "attention/scores", device=device, enabled=True, use_nvtx=use_nvtx
-    ):
-        attention_scores = (
-            model_module.einsum(Q, K, "... query d_k, ... key d_k -> ... query key")
-            / math.sqrt(d_k)
-        )
+    with stage_range("attention/scores", device=device, enabled=True, use_nvtx=use_nvtx):
+        attention_scores = model_module.einsum(Q, K, "... query d_k, ... key d_k -> ... query key") / math.sqrt(d_k)
         if mask is not None:
             attention_scores = torch.where(mask, attention_scores, float("-inf"))
-    with stage_range(
-        "attention/softmax", device=device, enabled=True, use_nvtx=use_nvtx
-    ):
+    with stage_range("attention/softmax", device=device, enabled=True, use_nvtx=use_nvtx):
         attention_weights = model_module.softmax(attention_scores, dim=-1)
-    with stage_range(
-        "attention/value", device=device, enabled=True, use_nvtx=use_nvtx
-    ):
+    with stage_range("attention/value", device=device, enabled=True, use_nvtx=use_nvtx):
         return model_module.einsum(
             attention_weights,
             V,
@@ -63,9 +54,7 @@ def _profiled_scaled_dot_product_attention(
 
 
 @contextlib.contextmanager
-def instrument_attention(
-    *, device: torch.device, enabled: bool, use_nvtx: bool
-) -> Iterator[None]:
+def instrument_attention(*, device: torch.device, enabled: bool, use_nvtx: bool) -> Iterator[None]:
     """Temporarily add ranges without modifying the upstream model implementation."""
     if not enabled:
         yield
@@ -73,13 +62,10 @@ def instrument_attention(
     original = model_module.scaled_dot_product_attention
 
     def profiled_attention(Q, K, V, mask=None):
-        return _profiled_scaled_dot_product_attention(
-            Q, K, V, mask, device=device, use_nvtx=use_nvtx
-        )
+        return _profiled_scaled_dot_product_attention(Q, K, V, mask, device=device, use_nvtx=use_nvtx)
 
     model_module.scaled_dot_product_attention = profiled_attention
     try:
         yield
     finally:
         model_module.scaled_dot_product_attention = original
-

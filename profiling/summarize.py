@@ -39,9 +39,7 @@ def parse_args() -> argparse.Namespace:
     trace.add_argument("--top-ops", type=int, default=25)
     trace.add_argument("--top-kernels", type=int, default=25)
 
-    validate = subparsers.add_parser(
-        "validate-profile-matrix", help="validate the required 2 x 3 trace matrix"
-    )
+    validate = subparsers.add_parser("validate-profile-matrix", help="validate the required 2 x 3 trace matrix")
     validate.add_argument("--metadata", type=Path, required=True)
     return parser.parse_args()
 
@@ -80,9 +78,7 @@ def event_kind(event: dict[str, Any]) -> str | None:
 
 
 def aggregate_events(events: list[dict[str, Any]]) -> dict[str, dict[str, dict[str, float]]]:
-    aggregated: dict[str, dict[str, dict[str, float]]] = defaultdict(
-        lambda: defaultdict(lambda: {"calls": 0.0, "duration_us": 0.0})
-    )
+    aggregated: dict[str, dict[str, dict[str, float]]] = defaultdict(lambda: defaultdict(lambda: {"calls": 0.0, "duration_us": 0.0}))
     for event in events:
         if event.get("ph") != "X":
             continue
@@ -123,9 +119,7 @@ def summarize_trace(args: argparse.Namespace) -> int:
     metadata = load_metadata_record(args.metadata, args.run_id)
     config = metadata["configuration"]
     aggregated = aggregate_events(trace_events(args.trace))
-    selected = select_rows(
-        aggregated, top_ops=args.top_ops, top_kernels=args.top_kernels
-    )
+    selected = select_rows(aggregated, top_ops=args.top_ops, top_kernels=args.top_kernels)
     if not selected:
         raise ValueError(f"no CPU ops, CUDA kernels, or phase ranges found in {args.trace}")
 
@@ -177,10 +171,7 @@ def validate_profile_matrix(path: Path) -> int:
     if any(context <= 128 or not is_power_of_two(context) for context in contexts):
         raise ValueError("all context lengths must be powers of two greater than 128")
     expected = {(model, context) for model in models for context in contexts}
-    actual = {
-        (config["model_size"], int(config["context_length"]))
-        for config in configurations
-    }
+    actual = {(config["model_size"], int(config["context_length"])) for config in configurations}
     if actual != expected:
         raise ValueError(f"profile matrix is incomplete: expected {expected}, found {actual}")
     for record, config in zip(successful, configurations, strict=True):
@@ -190,10 +181,7 @@ def validate_profile_matrix(path: Path) -> int:
             raise ValueError("all six runs must capture exactly one train_step")
         if int(config["warmup"]) < 1:
             raise ValueError("each profile run must include at least one warm-up step")
-    print(
-        "valid profile matrix: "
-        f"models={sorted(models)} contexts={sorted(contexts)} runs={len(successful)}"
-    )
+    print(f"valid profile matrix: models={sorted(models)} contexts={sorted(contexts)} runs={len(successful)}")
     return 0
 
 
@@ -208,4 +196,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

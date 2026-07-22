@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import platform
 import random
 import statistics
 import subprocess
@@ -53,6 +54,7 @@ def nvidia_driver_version() -> str | None:
 def environment_metadata(device: torch.device) -> dict[str, Any]:
     metadata: dict[str, Any] = {
         "device": str(device),
+        "python_version": platform.python_version(),
         "torch_version": torch.__version__,
         "compiled_cuda": torch.version.cuda,
         "git_commit": git_commit(),

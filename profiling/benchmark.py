@@ -89,10 +89,7 @@ def resolved_model_config(args: argparse.Namespace) -> dict[str, int]:
 
 
 def default_run_name(args: argparse.Namespace) -> str:
-    return slugify(
-        f"{args.model_size}-bs{args.batch_size}-ctx{args.context_length}-"
-        f"{args.mode}-{args.dtype}-w{args.warmup}-n{args.steps}-seed{args.seed}"
-    )
+    return slugify(f"{args.model_size}-bs{args.batch_size}-ctx{args.context_length}-{args.mode}-{args.dtype}-w{args.warmup}-n{args.steps}-seed{args.seed}")
 
 
 def build_model_and_data(
@@ -105,9 +102,7 @@ def build_model_and_data(
         **config,
     ).to(device)
     model.train()
-    optimizer = (
-        torch.optim.AdamW(model.parameters()) if args.mode == "train_step" else None
-    )
+    optimizer = torch.optim.AdamW(model.parameters()) if args.mode == "train_step" else None
     tokens = torch.randint(
         args.vocab_size,
         (args.batch_size, args.context_length),
@@ -133,9 +128,7 @@ def run_step(
 ) -> torch.Tensor:
     range_kwargs = {"device": device, "enabled": instrument, "use_nvtx": args.nvtx}
     if args.mode == "forward":
-        with torch.no_grad(), stage_range("forward", **range_kwargs), autocast_context(
-            device, args.dtype
-        ):
+        with torch.no_grad(), stage_range("forward", **range_kwargs), autocast_context(device, args.dtype):
             return model(tokens)
 
     if args.mode == "train_step":
@@ -149,9 +142,7 @@ def run_step(
     with stage_range("forward", **range_kwargs), autocast_context(device, args.dtype):
         logits = model(tokens)
     with stage_range("loss", **range_kwargs):
-        loss = F.cross_entropy(
-            logits.reshape(-1, args.vocab_size).float(), labels.reshape(-1)
-        )
+        loss = F.cross_entropy(logits.reshape(-1, args.vocab_size).float(), labels.reshape(-1))
     with stage_range("backward", **range_kwargs):
         loss.backward()
     if args.mode == "train_step":
@@ -260,10 +251,7 @@ def main() -> int:
         "profiler": args.profiler,
         **stats,
     }
-    rows = [
-        {**common_row, "measurement_step": step, "time_ms": timing}
-        for step, timing in enumerate(timings)
-    ]
+    rows = [{**common_row, "measurement_step": step, "time_ms": timing} for step, timing in enumerate(timings)]
     append_csv_rows(args.output, rows)
 
     metadata = {
@@ -293,10 +281,7 @@ def main() -> int:
     }
     append_json_record(metadata_output, metadata)
 
-    print(
-        f"{run_name}: mean={stats['mean_ms']:.3f} ms "
-        f"sample_std={stats['sample_std_ms']:.3f} ms cv={stats['cv']:.6f}"
-    )
+    print(f"{run_name}: mean={stats['mean_ms']:.3f} ms sample_std={stats['sample_std_ms']:.3f} ms cv={stats['cv']:.6f}")
     print(f"timings={args.output} metadata={metadata_output}")
     if args.trace_output is not None:
         print(f"trace={args.trace_output}")

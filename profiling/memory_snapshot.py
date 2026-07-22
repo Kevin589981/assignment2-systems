@@ -80,10 +80,7 @@ def resolved_model_config(args: argparse.Namespace) -> dict[str, int]:
 
 
 def default_run_name(args: argparse.Namespace) -> str:
-    return slugify(
-        f"{args.model_size}-bs{args.batch_size}-ctx{args.context_length}-"
-        f"{args.mode}-{args.dtype}-memory-seed{args.seed}"
-    )
+    return slugify(f"{args.model_size}-bs{args.batch_size}-ctx{args.context_length}-{args.mode}-{args.dtype}-memory-seed{args.seed}")
 
 
 def memory_metrics(device: torch.device) -> dict[str, int]:
@@ -161,9 +158,7 @@ def execute_step(
     range_kwargs = {"device": device, "enabled": instrument, "use_nvtx": False}
     if args.mode == "forward":
         stage_state["current"] = "forward"
-        with torch.no_grad(), stage_range("forward", **range_kwargs), autocast_context(
-            device, args.dtype
-        ):
+        with torch.no_grad(), stage_range("forward", **range_kwargs), autocast_context(device, args.dtype):
             return model(tokens)
 
     assert optimizer is not None
@@ -173,9 +168,7 @@ def execute_step(
     with stage_range("forward", **range_kwargs), autocast_context(device, args.dtype):
         logits = model(tokens)
     stage_state["current"] = "loss"
-    loss = F.cross_entropy(
-        logits.reshape(-1, args.vocab_size).float(), labels.reshape(-1)
-    )
+    loss = F.cross_entropy(logits.reshape(-1, args.vocab_size).float(), labels.reshape(-1))
     stage_state["current"] = "backward"
     with stage_range("backward", **range_kwargs):
         loss.backward()
@@ -194,6 +187,7 @@ def append_results(
     environment: dict[str, Any],
     status: str,
     failed_stage: str | None,
+    error_type: str | None,
     metrics: dict[str, int],
     allocation: dict[str, Any],
 ) -> None:
@@ -228,7 +222,7 @@ def append_results(
             "timestamp_utc": row["timestamp_utc"],
             "status": status,
             "failed_stage": failed_stage,
-            "error_type": "OutOfMemoryError" if status == "oom" else None,
+            "error_type": error_type,
             "command": sanitized_command(),
             "configuration": {
                 "model_size": args.model_size,
@@ -265,6 +259,7 @@ def main() -> int:
     snapshot_data: dict[str, Any] = {}
     status = "success"
     failed_stage: str | None = None
+    error_type: str | None = None
 
     try:
         set_seed(args.seed)
@@ -274,15 +269,9 @@ def main() -> int:
             **config,
         ).to(device)
         model.train()
-        optimizer = (
-            torch.optim.AdamW(model.parameters()) if args.mode == "train_step" else None
-        )
-        tokens = torch.randint(
-            args.vocab_size, (args.batch_size, args.context_length), device=device
-        )
-        labels = torch.randint(
-            args.vocab_size, (args.batch_size, args.context_length), device=device
-        )
+        optimizer = torch.optim.AdamW(model.parameters()) if args.mode == "train_step" else None
+        tokens = torch.randint(args.vocab_size, (args.batch_size, args.context_length), device=device)
+        labels = torch.randint(args.vocab_size, (args.batch_size, args.context_length), device=device)
 
         stage_state["current"] = "warmup"
         for _ in range(args.warmup):
@@ -319,6 +308,7 @@ def main() -> int:
     except torch.cuda.OutOfMemoryError:
         status = "oom"
         failed_stage = stage_state["current"]
+        error_type = "OutOfMemoryError"
         try:
             synchronize(device)
         except RuntimeError:
@@ -329,9 +319,16 @@ def main() -> int:
                 torch.cuda.memory._dump_snapshot(str(args.snapshot))
             except RuntimeError:
                 snapshot_data = {}
+    except RuntimeError as error:
+        status = "runtime_error"
+        failed_stage = stage_state["current"]
+        error_type = type(error).__name__
     finally:
         if history_enabled:
-            torch.cuda.memory._record_memory_history(enabled=None)
+            try:
+                torch.cuda.memory._record_memory_history(enabled=None)
+            except RuntimeError:
+                pass
 
     metrics = memory_metrics(device)
     allocation = largest_allocation(snapshot_data)
@@ -342,14 +339,16 @@ def main() -> int:
         environment=environment,
         status=status,
         failed_stage=failed_stage,
+        error_type=error_type,
         metrics=metrics,
         allocation=allocation,
     )
-    print(
-        f"{run_name}: status={status} allocated_peak={metrics['allocated_peak_bytes']} "
-        f"reserved_peak={metrics['reserved_peak_bytes']} snapshot={args.snapshot}"
-    )
-    return 2 if status == "oom" else 0
+    print(f"{run_name}: status={status} allocated_peak={metrics['allocated_peak_bytes']} reserved_peak={metrics['reserved_peak_bytes']} snapshot={args.snapshot}")
+    if status == "oom":
+        return 2
+    if status != "success":
+        return 3
+    return 0
 
 
 if __name__ == "__main__":

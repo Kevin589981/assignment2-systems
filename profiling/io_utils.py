@@ -5,9 +5,10 @@ import json
 import re
 import shlex
 import sys
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 
 def utc_timestamp() -> str:
@@ -59,9 +60,7 @@ def append_csv_rows(path: Path, rows: Iterable[dict[str, Any]]) -> None:
         with path.open(newline="") as file:
             existing_header = next(csv.reader(file), [])
         if existing_header != fieldnames:
-            raise ValueError(
-                f"CSV schema mismatch for {path}: expected {existing_header}, got {fieldnames}"
-            )
+            raise ValueError(f"CSV schema mismatch for {path}: expected {existing_header}, got {fieldnames}")
     with path.open("a", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fieldnames)
         if not exists:
@@ -84,4 +83,3 @@ def append_json_record(path: Path, record: dict[str, Any]) -> None:
 def write_json(path: Path, value: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n")
-

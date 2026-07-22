@@ -48,9 +48,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="A2-P mixed-precision experiments")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    accumulation = subparsers.add_parser(
-        "accumulation", help="run the four fixed accumulation snippets"
-    )
+    accumulation = subparsers.add_parser("accumulation", help="run the four fixed accumulation snippets")
     accumulation.add_argument("--output", type=Path, required=True)
 
     toy = subparsers.add_parser("toy", help="record ToyModel BF16 autocast dtypes")
@@ -61,9 +59,7 @@ def parse_args() -> argparse.Namespace:
     toy.add_argument("--batch-size", type=int, default=4)
     toy.add_argument("--seed", type=int, default=42)
 
-    benchmark = subparsers.add_parser(
-        "benchmark", help="compare FP32 and BF16 language-model runs"
-    )
+    benchmark = subparsers.add_parser("benchmark", help="compare FP32 and BF16 language-model runs")
     benchmark.add_argument("--output", type=Path, required=True)
     benchmark.add_argument("--device", default="cuda")
     benchmark.add_argument("--model-size", choices=MODEL_CONFIGS, default="small")
@@ -177,9 +173,7 @@ def toy_experiment(args: argparse.Namespace) -> dict[str, Any]:
     try:
         model.zero_grad(set_to_none=True)
         with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
-            parameter_dtypes_inside_autocast = sorted(
-                {dtype_name(parameter.dtype) for parameter in model.parameters()}
-            )
+            parameter_dtypes_inside_autocast = sorted({dtype_name(parameter.dtype) for parameter in model.parameters()})
             logits = model(x)
             loss = F.cross_entropy(logits, targets)
         loss.backward()
@@ -188,9 +182,7 @@ def toy_experiment(args: argparse.Namespace) -> dict[str, Any]:
         for handle in handles:
             handle.remove()
 
-    gradient_dtypes = sorted(
-        {dtype_name(parameter.grad.dtype) for parameter in model.parameters() if parameter.grad is not None}
-    )
+    gradient_dtypes = sorted({dtype_name(parameter.grad.dtype) for parameter in model.parameters() if parameter.grad is not None})
     return {
         "timestamp_utc": utc_timestamp(),
         "command": sanitized_command(),
@@ -255,20 +247,14 @@ def language_model_run(
         **config,
     ).to(device)
     model.train()
-    tokens = torch.randint(
-        args.vocab_size, (args.batch_size, args.context_length), device=device
-    )
-    labels = torch.randint(
-        args.vocab_size, (args.batch_size, args.context_length), device=device
-    )
+    tokens = torch.randint(args.vocab_size, (args.batch_size, args.context_length), device=device)
+    labels = torch.randint(args.vocab_size, (args.batch_size, args.context_length), device=device)
 
     def step() -> torch.Tensor:
         model.zero_grad(set_to_none=True)
         with autocast_context(device, dtype):
             logits = model(tokens)
-            loss = F.cross_entropy(
-                logits.reshape(-1, args.vocab_size), labels.reshape(-1)
-            )
+            loss = F.cross_entropy(logits.reshape(-1, args.vocab_size), labels.reshape(-1))
         loss.backward()
         return loss.detach()
 
@@ -291,9 +277,7 @@ def language_model_run(
     model.zero_grad(set_to_none=True)
     with torch.no_grad(), autocast_context(device, dtype):
         logits = model(tokens)
-        final_loss = F.cross_entropy(
-            logits.reshape(-1, args.vocab_size), labels.reshape(-1)
-        )
+        final_loss = F.cross_entropy(logits.reshape(-1, args.vocab_size), labels.reshape(-1))
     sample = logits.detach().float().reshape(-1)[:4096].cpu()
     result = {
         "dtype": dtype,
@@ -308,10 +292,6 @@ def language_model_run(
             "logits_std": logits.detach().float().std().item(),
         },
     }
-    del logits, final_loss, model, tokens, labels
-    gc.collect()
-    if device.type == "cuda":
-        torch.cuda.empty_cache()
     return result, sample
 
 
@@ -324,23 +304,18 @@ def benchmark_experiment(args: argparse.Namespace) -> dict[str, Any]:
     if device.type == "cuda" and not torch.cuda.is_bf16_supported():
         raise SystemExit("the selected CUDA device does not support BF16")
     config = resolved_model_config(args)
-    fp32, fp32_sample = language_model_run(
-        args, dtype="fp32", device=device, config=config
-    )
-    bf16, bf16_sample = language_model_run(
-        args, dtype="bf16", device=device, config=config
-    )
+    fp32, fp32_sample = language_model_run(args, dtype="fp32", device=device, config=config)
+    gc.collect()
+    if device.type == "cuda":
+        torch.cuda.empty_cache()
+    bf16, bf16_sample = language_model_run(args, dtype="bf16", device=device, config=config)
+    gc.collect()
+    if device.type == "cuda":
+        torch.cuda.empty_cache()
     delta = bf16_sample - fp32_sample
     denominator = torch.linalg.vector_norm(fp32_sample)
-    relative_l2 = (
-        torch.linalg.vector_norm(delta) / denominator
-        if denominator.item() != 0
-        else torch.tensor(0.0)
-    )
-    run_id = (
-        f"{args.model_size}-bs{args.batch_size}-ctx{args.context_length}-"
-        f"forward_backward-fp32-vs-bf16-seed{args.seed}"
-    )
+    relative_l2 = torch.linalg.vector_norm(delta) / denominator if denominator.item() != 0 else torch.tensor(0.0)
+    run_id = f"{args.model_size}-bs{args.batch_size}-ctx{args.context_length}-forward_backward-fp32-vs-bf16-seed{args.seed}"
     return {
         "run_id": run_id,
         "timestamp_utc": utc_timestamp(),
@@ -360,9 +335,7 @@ def benchmark_experiment(args: argparse.Namespace) -> dict[str, Any]:
         "fp32": fp32,
         "bf16": bf16,
         "comparison": {
-            "loss_absolute_difference": abs(
-                bf16["numerics"]["final_loss"] - fp32["numerics"]["final_loss"]
-            ),
+            "loss_absolute_difference": abs(bf16["numerics"]["final_loss"] - fp32["numerics"]["final_loss"]),
             "sampled_logits_relative_l2": relative_l2.item(),
             "sampled_logits_count": fp32_sample.numel(),
         },
