@@ -111,34 +111,78 @@ def sanitize_frame(frame: dict[str, Any]) -> dict[str, Any]:
 
 
 def infer_phase(frames: list[dict[str, Any]]) -> str:
-    joined = " ".join(str(frame.get("name", "")).lower() for frame in frames)
-    if "optimizer" in joined:
+    joined = " ".join(f"{frame.get('filename', '')} {frame.get('name', '')}".lower() for frame in frames)
+    if any(marker in joined for marker in ("optimizer", "torch/optim", "adamw")):
         return "optimizer"
-    if "backward" in joined:
+    if any(marker in joined for marker in ("backward", "autograd", "accumulategrad")):
         return "backward"
-    if "forward" in joined:
+    if any(marker in joined for marker in ("cross_entropy", "nll_loss")):
+        return "loss"
+    if any(
+        marker in joined
+        for marker in (
+            "forward",
+            "attention",
+            "transformer",
+            "embedding",
+            "rmsnorm",
+        )
+    ):
         return "forward"
     return "unknown"
 
 
 def largest_allocation(snapshot: dict[str, Any]) -> dict[str, Any]:
-    candidates: list[tuple[int, list[dict[str, Any]], str]] = []
+    traced: list[tuple[int, list[dict[str, Any]], str, str]] = []
+    resident: list[tuple[int, list[dict[str, Any]], str, str]] = []
+
+    for device_trace in snapshot.get("device_traces", []) or []:
+        for entry in device_trace or []:
+            if entry.get("action") != "alloc":
+                continue
+            traced.append(
+                (
+                    int(entry.get("size", 0)),
+                    entry.get("frames", []) or [],
+                    "trace_alloc",
+                    "device_trace",
+                )
+            )
+
     for segment in snapshot.get("segments", []):
         for block in segment.get("blocks", []):
             frames = block.get("frames", []) or []
             requested = int(block.get("requested_size", block.get("size", 0)))
-            candidates.append((requested, frames, str(block.get("state", "unknown"))))
+            resident.append(
+                (
+                    requested,
+                    frames,
+                    str(block.get("state", "unknown")),
+                    "resident_block",
+                )
+            )
             for history in block.get("history", []) or []:
                 history_frames = history.get("frames", []) or frames
                 real_size = int(history.get("real_size", requested))
-                candidates.append((real_size, history_frames, "history"))
+                traced.append((real_size, history_frames, "history", "block_history"))
+
+    candidates = [candidate for candidate in traced if candidate[1]]
     if not candidates:
-        return {"bytes": 0, "state": "unavailable", "phase": "unknown", "stack": []}
-    size, frames, state = max(candidates, key=lambda candidate: candidate[0])
+        candidates = traced or [candidate for candidate in resident if candidate[1]] or resident
+    if not candidates:
+        return {
+            "bytes": 0,
+            "state": "unavailable",
+            "source": "unavailable",
+            "phase": "unknown",
+            "stack": [],
+        }
+    size, frames, state, source = max(candidates, key=lambda candidate: candidate[0])
     sanitized = [sanitize_frame(frame) for frame in frames[:12]]
     return {
         "bytes": size,
         "state": state,
+        "source": source,
         "phase": infer_phase(sanitized),
         "stack": sanitized,
     }
