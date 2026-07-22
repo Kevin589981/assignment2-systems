@@ -17,16 +17,18 @@ if __package__ in (None, ""):
 from cs336_basics.model import BasicsTransformerLM
 from profiling.common import (
     MODEL_CONFIGS,
-    append_csv_rows,
-    append_json_record,
-    artifact_name,
     autocast_context,
     environment_metadata,
     sample_statistics,
-    sanitized_command,
     set_seed,
-    slugify,
     synchronize,
+)
+from profiling.io_utils import (
+    append_csv_rows,
+    append_json_record,
+    artifact_name,
+    sanitized_command,
+    slugify,
     utc_timestamp,
 )
 from profiling.nvtx_ranges import instrument_attention, stage_range
@@ -303,4 +305,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
