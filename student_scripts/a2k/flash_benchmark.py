@@ -184,8 +184,9 @@ def run_one(args: argparse.Namespace) -> int:
 
 def finalize(path: Path) -> int:
     with path.open(newline="", encoding="utf-8") as handle:
-        rows = list(csv.DictReader(handle))
-        fields = list(handle.fieldnames or [])
+        reader = csv.DictReader(handle)
+        rows = list(reader)
+        fields = list(reader.fieldnames or [])
     if "speedup_vs_eager" not in fields:
         fields.append("speedup_vs_eager")
     lookup = {
