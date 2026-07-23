@@ -62,6 +62,7 @@ mkdir -p results
 
 "$PY" -m student_scripts.a2k.finalize_results --results-dir results
 "$PY" -m student_scripts.a2k.validate_results --results-dir results
+"$PY" -m student_scripts.a2k.plot_results --results-dir results --output-dir assets
 ```
 
 An OOM row is retained and is valid evidence. Do not delete it, silently change a shape,
@@ -88,8 +89,8 @@ hostnames, usernames, UUIDs, or full terminal screenshots.
 1. Run the real 4090 matrices and confirm `validate_results.py` passes.
 2. Save `unit_tests.txt`, review metadata for public-safe fields, and create
    `memory_evidence.json` through `finalize_results.py`.
-3. Make at least two small plots from the CSV/JSON files, crop them, and reference them in
-   the personal A2-K `README.md`.
+3. Review the two generated plots in `assets/`, crop or relabel them if necessary, and
+   reference them in the personal A2-K `README.md`.
 4. Write the theory/analysis sections: checkpoint asymptotics and block-size trade-off;
    explicit vs compiled attention; Triton tile/online-softmax/masking/precision design;
    correctness pass/fail/skip; speedups, OOM boundaries, and memory evidence.
