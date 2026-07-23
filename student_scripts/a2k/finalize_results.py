@@ -40,6 +40,8 @@ def main() -> int:
     results_dir = args.results_dir
     metadata_records: list[dict[str, Any]] = []
     for path in sorted(results_dir.glob("*_metadata.json")):
+        if path.name == "run_metadata.json":
+            continue
         loaded = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(loaded, list):
             metadata_records.extend(item for item in loaded if isinstance(item, dict))
