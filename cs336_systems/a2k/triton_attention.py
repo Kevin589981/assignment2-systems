@@ -43,7 +43,7 @@ if triton is not None:
         HEAD_DIM: tl.constexpr,
         QUERY_TILE_SIZE: tl.constexpr,
         KEY_TILE_SIZE: tl.constexpr,
-        IS_CAUSAL: tl.constexpr,
+        is_causal: tl.constexpr,
     ):
         query_tile_index = tl.program_id(0)
         batch_index = tl.program_id(1)
@@ -77,8 +77,8 @@ if triton is not None:
             )
             scores = tl.dot(q, tl.trans(k)) * scale
             valid_scores = query_mask[:, None] & key_mask[None, :]
-            if IS_CAUSAL:
-                valid_scores &= query_offsets[:, None] >= key_offsets[None, :]
+            if is_causal:
+                valid_scores = valid_scores & (query_offsets[:, None] >= key_offsets[None, :])
             scores = tl.where(valid_scores, scores, -1.0e6)
 
             tile_max = tl.max(scores, axis=1)
@@ -170,7 +170,7 @@ class FlashAttentionTriton(torch.autograd.Function):
             HEAD_DIM=head_dim,
             QUERY_TILE_SIZE=config["query_tile_size"],
             KEY_TILE_SIZE=config["key_tile_size"],
-            IS_CAUSAL=bool(is_causal),
+            is_causal=bool(is_causal),
             num_warps=config["num_warps"],
             num_stages=config["num_stages"],
         )

@@ -47,9 +47,9 @@ def main() -> int:
 
     if (root / "compile_comparison.csv").is_file():
         rows = read_csv(root / "compile_comparison.csv")
-        for key in (("attention", "seq512-d64"), ("attention", "seq2048-d128"), ("attention", "seq8192-d128")):
-            if not { (row["target"], row["shape"]) for row in rows if row["implementation"] in {"eager", "compiled"} } >= {key}:
-                errors.append(f"compile_comparison: missing attention shape {key}")
+        expected_attention = {("attention", shape, implementation) for shape in ("seq512-d64", "seq2048-d128", "seq8192-d128") for implementation in ("eager", "compiled")}
+        actual_attention = {(row["target"], row["shape"], row["implementation"]) for row in rows}
+        errors += [f"compile_comparison: missing {key}" for key in sorted(expected_attention - actual_attention)]
         expected_model = {("model", "small-ctx512", phase, implementation) for phase in ("forward", "forward_backward", "train_step") for implementation in ("eager", "compiled")}
         actual_model = {(row["target"], row["shape"], row["phase"], row["implementation"]) for row in rows}
         errors += [f"compile_comparison: missing {key}" for key in sorted(expected_model - actual_model)]
@@ -61,8 +61,14 @@ def main() -> int:
         expected_core = {(str(seq), str(dim), phase, implementation) for seq in (512, 2048, 8192) for dim in (64, 128) for phase in ("forward", "backward", "forward_backward") for implementation in ("eager", "compiled", "triton")}
         expected_boundary = {("16384", str(dim), phase, implementation) for dim in (64, 128) for phase in ("forward", "backward", "forward_backward") for implementation in ("eager", "triton")}
         errors += require_rows(rows, expected_core | expected_boundary, ("sequence_length", "head_dim", "phase", "implementation"), "flash_benchmark")
+        successful_eager = {
+            (row["sequence_length"], row["head_dim"], row["dtype"], row["is_causal"], row["phase"])
+            for row in rows
+            if row["implementation"] == "eager" and row.get("status") == "success"
+        }
         for row in rows:
-            if row.get("status") == "success" and row["implementation"] != "eager" and not row.get("speedup_vs_eager"):
+            key = (row["sequence_length"], row["head_dim"], row["dtype"], row["is_causal"], row["phase"])
+            if row.get("status") == "success" and row["implementation"] != "eager" and key in successful_eager and not row.get("speedup_vs_eager"):
                 errors.append(f"flash_benchmark: missing speedup for {row.get('run_id')}")
 
     if (root / "correctness.json").is_file():
