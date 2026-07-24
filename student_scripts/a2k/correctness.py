@@ -56,6 +56,15 @@ def _candidate_gradients(function: type, q: torch.Tensor, k: torch.Tensor, v: to
     return output.detach(), lse, q_candidate.grad.detach(), k_candidate.grad.detach(), v_candidate.grad.detach()
 
 
+def _commit() -> str:
+    return subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
 def main() -> int:
     args = parser()
     dimensions = (32, 64, 128)
@@ -67,10 +76,31 @@ def main() -> int:
         return 0
     if args.device == "cuda":
         allocator = configure_cuda_allocator(allocator_limit_mib=args.allocator_limit_mib)
-        metadata = {"allocator": allocator.to_dict(), "device": torch.cuda.get_device_name(0)}
+        torch.backends.cuda.matmul.allow_tf32 = False
+        torch.backends.cudnn.allow_tf32 = False
+        metadata = {
+            "allocator": allocator.to_dict(),
+            "device": torch.cuda.get_device_name(0),
+            "tf32_enabled": False,
+        }
     else:
         allocator = None
-        metadata = {"device": "cpu"}
+        metadata = {"device": "cpu", "tf32_enabled": False}
+
+    commit = _commit()
+    metadata.update(
+        {
+            "commit": commit,
+            "seed_start": args.seed,
+            "seed_values": list(range(args.seed, args.seed + 3)),
+            "sequence_length": args.sequence_length,
+            "head_dims": [32, 64, 128],
+            "dtypes": ["fp32", "bf16"],
+            "causal_values": [False, True],
+            "fields": ["output", "lse", "dq", "dk", "dv"],
+            "timer": "CUDA synchronization around each candidate evaluation",
+        }
+    )
 
     implementations: list[tuple[str, type]] = [("pytorch", FlashAttentionPyTorch)]
     if args.device == "cuda" and torch.cuda.is_available():
@@ -106,6 +136,7 @@ def main() -> int:
                     rows.append({
                         "implementation": implementation_name,
                         "seed": seed,
+                        "sequence_length": args.sequence_length,
                         "head_dim": head_dim,
                         "dtype": dtype_name,
                         "is_causal": causal,
@@ -117,10 +148,18 @@ def main() -> int:
                         "status": "pass" if passed else "fail",
                     })
             except torch.OutOfMemoryError as error:
-                rows.append({"implementation": implementation_name, "seed": seed, "head_dim": head_dim, "dtype": dtype_name, "is_causal": causal, "field": "all", "status": "oom", "error": str(error)[:500]})
+                rows.append({"implementation": implementation_name, "seed": seed, "sequence_length": args.sequence_length, "head_dim": head_dim, "dtype": dtype_name, "is_causal": causal, "field": "all", "status": "oom", "error": str(error)[:500]})
 
     write_json(args.output, {"cases": rows, "summary": {"total": len(rows), "failed": sum(row.get("status") == "fail" for row in rows)}, "metadata": metadata})
-    write_json(args.metadata_output, {"experiment": "correctness", "metadata": metadata, "command": sys.argv})
+    write_json(
+        args.metadata_output,
+        {
+            "experiment": "correctness",
+            "commit": commit,
+            "metadata": metadata,
+            "command": ["python", "-m", "student_scripts.a2k.correctness", *sys.argv[1:]],
+        },
+    )
     print(f"wrote {len(rows)} correctness rows to {args.output}")
     return 0 if not any(row.get("status") == "fail" for row in rows) else 1
 
